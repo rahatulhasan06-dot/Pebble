@@ -12,9 +12,72 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      @keyframes pebbleBootReveal {
+        0%, 92% { opacity: 0; pointer-events: none; }
+        100% { opacity: 1; pointer-events: auto; }
+      }
+      #pebble-boot-fallback {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        opacity: 0;
+        pointer-events: none;
+        animation: pebbleBootReveal 3.2s ease forwards;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+        background: #FFF8F3;
+        color: #30251F;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      #pebble-boot-fallback .card {
+        max-width: 520px;
+        width: 100%;
+        background: #FFFFFF;
+        border: 1px solid #EBD6C8;
+        border-radius: 24px;
+        padding: 24px;
+      }
+      #pebble-boot-fallback h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+      }
+      #pebble-boot-fallback p {
+        margin: 0 0 12px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: #6E584E;
+      }
+      #pebble-boot-fallback code {
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        background: #FFF2E9;
+        color: #783D28;
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-size: 12px;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="pebble-boot-fallback" role="status">
+      <div class="card">
+        <h1>App bundle did not load</h1>
+        <p>
+          If you published this repository with <strong>GitHub Pages</strong>, make sure
+          GitHub is deploying the compiled Vite build instead of raw source files
+          (<code>/src/main.tsx</code> cannot run directly in a browser).
+        </p>
+        <p>
+          In your GitHub repository, open <strong>Settings &rarr; Pages &rarr; Build and deployment &rarr; Source</strong>
+          and choose <strong>GitHub Actions</strong>, then re-run the
+          <code>Deploy to GitHub Pages</code> workflow.
+        </p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

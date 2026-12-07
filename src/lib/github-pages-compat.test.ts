@@ -69,11 +69,35 @@ test('buildInstantStarterFilesForPrompt uses browser-runnable app.js for static 
   );
 });
 
-test('public/404.html and public/.nojekyll exist for GitHub Pages static deployment', () => {
-  assert.equal(fs.existsSync(path.resolve('public/404.html')), true);
-  assert.equal(fs.existsSync(path.resolve('public/.nojekyll')), true);
-  assert.equal(
-    fs.existsSync(path.resolve('.github/workflows/deploy-pages.yml')),
-    true
+test('public/404.html, public/.nojekyll, index.html, and deploy-pages.yml meet GitHub Pages invariants', () => {
+  const notFoundHtml = fs.readFileSync(path.resolve('public/404.html'), 'utf8');
+  assert.ok(
+    notFoundHtml.includes('targetUrl !== l.href'),
+    '404.html should guard against self-redirect loops'
   );
+  assert.equal(fs.existsSync(path.resolve('public/.nojekyll')), true);
+
+  const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(
+    indexHtml.includes('<div id="root"></div>'),
+    'index.html must preserve exact <div id="root"></div> marker for server.ts'
+  );
+  assert.ok(
+    indexHtml.includes('id="pebble-boot-fallback"'),
+    'index.html should include pure-CSS fallback notice if raw source is served'
+  );
+  const scriptMatches = indexHtml.match(/<script\b/g) || [];
+  assert.equal(
+    scriptMatches.length,
+    1,
+    'index.html must keep only the single module script tag for CSP nonce compatibility'
+  );
+
+  const workflowYml = fs.readFileSync(
+    path.resolve('.github/workflows/deploy-pages.yml'),
+    'utf8'
+  );
+  assert.ok(workflowYml.includes('npm install --legacy-peer-deps'));
+  assert.ok(workflowYml.includes('npm run build'));
+  assert.ok(workflowYml.includes('path: ./dist'));
 });

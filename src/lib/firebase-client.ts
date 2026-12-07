@@ -24,22 +24,40 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 const isBrowser = typeof window !== 'undefined';
 
-const app: FirebaseApp | null = isBrowser
-  ? getApps().length > 0
-    ? getApp()
-    : initializeApp(firebaseConfig)
-  : null;
+let app: FirebaseApp | null = null;
+if (isBrowser) {
+  try {
+    app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  } catch (err) {
+    console.warn('[Pebble] Firebase app initialization skipped:', err);
+    app = null;
+  }
+}
 
-export const db: Firestore = (
-  isBrowser && app
-    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-    : null
-) as unknown as Firestore;
+let firestoreInstance: Firestore | null = null;
+if (isBrowser && app) {
+  try {
+    firestoreInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  } catch (err) {
+    console.warn('[Pebble] Firestore initialization skipped:', err);
+    firestoreInstance = null;
+  }
+}
+
+export const db: Firestore = firestoreInstance as unknown as Firestore;
+
+let authInstanceSafe: Auth | null = null;
+if (isBrowser && app) {
+  try {
+    authInstanceSafe = getAuth(app);
+  } catch (err) {
+    console.warn('[Pebble] Firebase Auth initialization skipped:', err);
+    authInstanceSafe = null;
+  }
+}
 
 export const auth: Auth = (
-  isBrowser && app
-    ? getAuth(app)
-    : ({ currentUser: null } as unknown as Auth)
+  authInstanceSafe || ({ currentUser: null } as unknown as Auth)
 ) as Auth;
 
 export function onAuthStateChanged(
@@ -48,7 +66,7 @@ export function onAuthStateChanged(
   error?: ErrorFn,
   completed?: CompleteFn
 ): Unsubscribe {
-  if (!isBrowser || !app) {
+  if (!isBrowser || !app || !authInstanceSafe) {
     return () => {};
   }
   return firebaseOnAuthStateChanged(authInstance, nextOrObserver, error, completed);
