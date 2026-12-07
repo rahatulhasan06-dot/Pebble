@@ -11,10 +11,48 @@ import {
   AccountDeletePage,
 } from '@/components/PublicLegalPages';
 
+export function resolveSpaRouteFromLocation(
+  rawPathname: string,
+  rawSearch = ''
+): '/' | '/privacy' | '/terms' | '/account/delete' {
+  if (rawSearch) {
+    try {
+      const params = new URLSearchParams(rawSearch);
+      const redirectedRoute = params.get('p');
+      if (
+        redirectedRoute === '/privacy' ||
+        redirectedRoute === '/terms' ||
+        redirectedRoute === '/account/delete'
+      ) {
+        return redirectedRoute;
+      }
+    } catch {
+      // ignore malformed search string
+    }
+  }
+
+  const normalized = (rawPathname || '/').replace(/\/+$/, '') || '/';
+  if (normalized === '/privacy' || normalized.endsWith('/privacy')) {
+    return '/privacy';
+  }
+  if (normalized === '/terms' || normalized.endsWith('/terms')) {
+    return '/terms';
+  }
+  if (
+    normalized === '/account/delete' ||
+    normalized.endsWith('/account/delete')
+  ) {
+    return '/account/delete';
+  }
+  return '/';
+}
+
 function getCurrentPath(): string {
   if (typeof window === 'undefined') return '/';
-  const normalized = window.location.pathname.replace(/\/+$/, '');
-  return normalized || '/';
+  return resolveSpaRouteFromLocation(
+    window.location.pathname,
+    window.location.search
+  );
 }
 
 export default function App() {

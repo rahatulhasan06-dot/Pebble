@@ -1271,8 +1271,12 @@ export function CodeChatIdeStudio({
     const jsFiles = activePreviewFiles
       .filter(
         (f) =>
-          (f.path === 'app.js' || f.path.endsWith('.js')) &&
-          !/\.(test|spec)\.js$/i.test(f.path)
+          (f.path === 'app.js' ||
+            f.path.endsWith('.js') ||
+            ((f.path.endsWith('.ts') || f.path === 'src/App.tsx') &&
+              !f.content.includes('import ') &&
+              !f.content.includes('export default'))) &&
+          !/\.(test|spec)\.(js|ts)$/i.test(f.path)
       )
       .map((f) => f.content.replace(/<\/script/gi, '<\\/script'))
       .join('\n');

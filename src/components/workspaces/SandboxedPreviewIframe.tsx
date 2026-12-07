@@ -88,6 +88,14 @@ export function SandboxedPreviewIframe({
       setIsPreviewLoading(false);
     };
 
+    const fallbackToSrcDoc = () => {
+      if (delivered) return;
+      delivered = true;
+      iframeEl.removeAttribute('src');
+      iframeEl.srcdoc = htmlWithCsp;
+      setIsPreviewLoading(false);
+    };
+
     const onMessage = (event: MessageEvent) => {
       if (
         event.data &&
@@ -100,15 +108,24 @@ export function SandboxedPreviewIframe({
 
     window.addEventListener('message', onMessage);
     iframeEl.onload = () => {
-      // Fallback delivery if onload fires after or without ready handshake
-      setTimeout(sendHtml, 40);
+      // If the /preview server route responded and sent PEBBLE_PREVIEW_READY, sendHtml already ran.
+      // If hosted on a static host (e.g., GitHub Pages where /preview returns 404), fall back to srcdoc with strict CSP meta.
+      setTimeout(() => {
+        if (!delivered) {
+          fallbackToSrcDoc();
+        }
+      }, 120);
     };
 
     container.appendChild(iframeEl);
 
     // 5-second safety timeout so skeleton overlay never hangs
     const safetyTimer = setTimeout(() => {
-      setIsPreviewLoading(false);
+      if (!delivered) {
+        fallbackToSrcDoc();
+      } else {
+        setIsPreviewLoading(false);
+      }
     }, 5000);
 
     return () => {

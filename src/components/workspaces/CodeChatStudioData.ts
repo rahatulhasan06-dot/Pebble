@@ -352,7 +352,7 @@ export function buildInstantStarterFilesForPrompt(
       </section>
     </main>
   </div>
-  <script src="src/App.tsx"></script>
+  <script src="app.js"></script>
 </body>
 </html>`,
     },
@@ -427,8 +427,8 @@ li {
 }`,
     },
     {
-      path: 'src/App.tsx',
-      content: `// filepath: src/App.tsx
+      path: 'app.js',
+      content: `// filepath: app.js
 let count = 0;
 const counterEl = document.getElementById('counter-val');
 const incBtn = document.getElementById('inc-btn');

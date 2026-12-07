@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pebble: Warm Apricot BYOK AI Studio</title>
+    <script>
+      (function () {
+        var l = window.location;
+        var pathSegments = l.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
+        var lastSeg = pathSegments[pathSegments.length - 1] || '';
+        var prevSeg = pathSegments[pathSegments.length - 2] || '';
+        var routeSuffix = '';
+        if (lastSeg === 'privacy' || lastSeg === 'terms') {
+          routeSuffix = '/' + lastSeg;
+        } else if (prevSeg === 'account' && lastSeg === 'delete') {
+          routeSuffix = '/account/delete';
+        }
+        var baseSegments = routeSuffix === '/account/delete'
+          ? pathSegments.slice(0, -2)
+          : routeSuffix
+          ? pathSegments.slice(0, -1)
+          : pathSegments;
+        var basePath = '/' + baseSegments.join('/');
+        if (!basePath.endsWith('/')) basePath += '/';
+        l.replace(
+          l.protocol + '//' + l.host + basePath +
+          (routeSuffix ? '?p=' + encodeURIComponent(routeSuffix) : '') +
+          l.hash
+        );
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>
