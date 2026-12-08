@@ -1,16 +1,19 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import {fileURLToPath} from 'url';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+const rootDir = path.dirname(fileURLToPath(import.meta.url));
+
+export default defineConfig(({command}) => {
   return {
-    base: './',
+    base: command === 'build' ? './' : '/',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, 'src'),
-        'next/link': path.resolve(__dirname, 'src/shims/next-link.tsx'),
+        '@': path.resolve(rootDir, 'src'),
+        'next/link': path.resolve(rootDir, 'src/shims/next-link.tsx'),
       },
     },
     server: {

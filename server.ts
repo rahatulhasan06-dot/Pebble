@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'path';
@@ -64,8 +65,22 @@ export function resetServerRuntimeDeps(): void {
   delete activeRuntimeDeps.relayIdleTimeoutMs;
 }
 
+function parseCliPortArg(argv: string[]): number | null {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--port' && i + 1 < argv.length) {
+      const parsed = Number(argv[i + 1]);
+      if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535) return parsed;
+    } else if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.slice('--port='.length));
+      if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535) return parsed;
+    }
+  }
+  return null;
+}
+
 const app = express();
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT || parseCliPortArg(process.argv) || 3000);
 
 // Parse JSON bodies with up to 16MB limit to accommodate multimodal base64 payloads
 app.use(express.json({ limit: '16mb' }));
@@ -2332,6 +2347,7 @@ let frontendMounted = false;
 export async function mountFrontendRoutes(options?: {
   mode?: 'development' | 'production';
   skipViteInTest?: boolean;
+  httpServer?: http.Server;
 }): Promise<void> {
   if (frontendMounted) return;
   frontendMounted = true;
@@ -2351,7 +2367,11 @@ export async function mountFrontendRoutes(options?: {
     const vite = await createServer({
       server: {
         middlewareMode: true,
-        hmr: !disableHmr,
+        hmr: disableHmr
+          ? false
+          : options?.httpServer
+            ? { server: options.httpServer }
+            : true,
         watch: disableHmr ? null : undefined,
       },
       appType: 'custom',
@@ -2461,21 +2481,25 @@ export async function startServer(options?: {
     options?.mode ||
     (process.env.NODE_ENV === 'production' ? 'production' : 'development');
   const listenPort = options?.port ?? PORT;
+  const httpServer = http.createServer(app);
 
   await mountFrontendRoutes({
     mode: effectiveMode,
     skipViteInTest: options?.skipViteInTest,
+    httpServer,
   });
 
-  return await new Promise<ReturnType<typeof app.listen>>((resolve) => {
-    const server = app.listen(listenPort, '0.0.0.0', () => {
-      const address = server.address();
+  return await new Promise<http.Server>((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(listenPort, '0.0.0.0', () => {
+      httpServer.off('error', reject);
+      const address = httpServer.address();
       const boundPort =
         address && typeof address === 'object' ? address.port : listenPort;
       console.log(
         `[Pebble] Express server ready | env=${effectiveMode} | port=${boundPort} | api=/api/health,/api/ai-relay,/api/workspace-gateway,/api/byok-proxy`
       );
-      resolve(server);
+      resolve(httpServer);
     });
   });
 }
