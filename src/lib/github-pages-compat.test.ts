@@ -97,6 +97,7 @@ test('public/404.html, public/.nojekyll, index.html, and deploy-pages.yml meet G
     path.resolve('.github/workflows/deploy-pages.yml'),
     'utf8'
   );
+  assert.ok(workflowYml.includes('enablement: true'));
   assert.ok(workflowYml.includes('npm install --legacy-peer-deps'));
   assert.ok(workflowYml.includes('npm run build'));
   assert.ok(workflowYml.includes('path: ./dist'));
