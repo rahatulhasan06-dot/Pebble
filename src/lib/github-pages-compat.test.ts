@@ -86,6 +86,10 @@ test('public/404.html, public/.nojekyll, index.html, and deploy-pages.yml meet G
     indexHtml.includes('id="pebble-boot-fallback"'),
     'index.html should include pure-CSS fallback notice if raw source is served'
   );
+  assert.ok(
+    indexHtml.includes('gh-pages'),
+    'index.html fallback notice should instruct selecting the gh-pages branch'
+  );
   const scriptMatches = indexHtml.match(/<script\b/g) || [];
   assert.equal(
     scriptMatches.length,
@@ -97,8 +101,12 @@ test('public/404.html, public/.nojekyll, index.html, and deploy-pages.yml meet G
     path.resolve('.github/workflows/deploy-pages.yml'),
     'utf8'
   );
-  assert.ok(workflowYml.includes('enablement: true'));
+  assert.ok(workflowYml.includes('contents: write'));
+  assert.ok(
+    !workflowYml.includes('configure-pages'),
+    'workflow should not depend on actions/configure-pages API enablement'
+  );
   assert.ok(workflowYml.includes('npm install --legacy-peer-deps'));
   assert.ok(workflowYml.includes('npm run build'));
-  assert.ok(workflowYml.includes('path: ./dist'));
+  assert.ok(workflowYml.includes('HEAD:refs/heads/gh-pages'));
 });
