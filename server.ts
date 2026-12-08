@@ -1,10 +1,13 @@
 import express, { Request, Response } from 'express';
 import http from 'node:http';
+import dns from 'node:dns';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+
+dns.setDefaultResultOrder('ipv4first');
 import {
   getServerWorkspaceSystemPrompt,
   computeWorkspacePromptHash,

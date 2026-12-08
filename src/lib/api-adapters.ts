@@ -821,6 +821,26 @@ function isHtmlContentType(res: Response): boolean {
   return (res.headers.get('content-type') || '').toLowerCase().includes('text/html');
 }
 
+const DIRECT_CORS_CAPABLE_HOSTS = new Set([
+  'generativelanguage.googleapis.com',
+  'openrouter.ai',
+]);
+
+function canFallbackToBrowserDirect(
+  targetUrl: string,
+  status: number,
+  connectionId?: string
+): boolean {
+  if (connectionId) return false;
+  if (status === 404 || status === 405) return true;
+  try {
+    const host = new URL(targetUrl).hostname.toLowerCase();
+    return DIRECT_CORS_CAPABLE_HOSTS.has(host) && (status === 200 || status >= 400);
+  } catch {
+    return false;
+  }
+}
+
 export type RelayErrorOrigin =
   | 'relay_html'
   | 'relay_404'
@@ -901,6 +921,64 @@ export async function relayJsonFetch(params: {
 
     if (isHtml) {
       lastHtmlStatus = relayRes.status;
+      // Static hosts or mobile iframe cookie blocks can cause POST /api/ai-relay to return HTML.
+      // When no server-vault connectionId is used, fall back automatically to direct browser fetch.
+      if (canFallbackToBrowserDirect(params.targetUrl, relayRes.status, params.connectionId)) {
+        try {
+          const directRes = await guardedFetch(
+            `${params.scope}:static-direct`,
+            params.targetUrl,
+            {
+              method: params.method || 'POST',
+              headers: {
+                ...params.headers,
+                ...(params.payload !== undefined && !params.headers['Content-Type'] && !params.headers['content-type']
+                  ? { 'Content-Type': 'application/json' }
+                  : {}),
+              },
+              ...(params.payload !== undefined
+                ? {
+                    body:
+                      typeof params.payload === 'string'
+                        ? params.payload
+                        : JSON.stringify(params.payload),
+                  }
+                : {}),
+              signal: params.signal,
+            },
+            params.customFetchImpl
+          );
+          const directText = await directRes.text();
+          let directParsed: any = {};
+          try {
+            directParsed = directText.trim() ? JSON.parse(directText) : {};
+          } catch {
+            directParsed = { raw: directText };
+          }
+          return {
+            ok: directRes.ok,
+            status: directRes.status,
+            data: directParsed,
+            error: directRes.ok
+              ? undefined
+              : extractProviderErrorMessage(directParsed) || `HTTP ${directRes.status} error from provider.`,
+            errorOrigin: directRes.ok ? undefined : 'upstream_error',
+          };
+        } catch (directErr) {
+          if (directErr instanceof Error && directErr.name === 'AbortError') {
+            throw directErr;
+          }
+          return {
+            ok: false,
+            status: 0,
+            data: null,
+            error: `Static host browser-direct fallback to ${new URL(params.targetUrl).hostname} failed (${
+              directErr instanceof Error ? directErr.message : String(directErr)
+            }). Note: Some providers block direct browser CORS requests on static hosts like GitHub Pages.`,
+            errorOrigin: 'upstream_error',
+          };
+        }
+      }
       if (attempt < maxWarmupRetries && !params.signal?.aborted) {
         const delayMs = params.customFetchImpl ? 10 : 1500 + attempt * 500;
         await sleepWithAbort(delayMs, params.signal);
@@ -1395,6 +1473,40 @@ export async function executeByokChatCompletion(params: {
         await relayRes.body?.cancel();
       } catch {
         // ignore body cancel error
+      }
+
+      // On static hosts or when mobile browser iframe cookie restrictions intercept POST /api/ai-relay with HTML,
+      // fall back to browser-direct streaming when not using server-side virtual keys.
+      if (
+        ((relayRes.status === 404 || relayRes.status === 405) ||
+          (attempt >= 1 && canFallbackToBrowserDirect(builtStream.targetUrl, relayRes.status, params.connectionId))) &&
+        !params.connectionId
+      ) {
+        params.onStatusUpdate?.(`Connecting directly to ${targetHostLabel}…`);
+        const directRes = await guardedFetch(
+          `${scope}:static-direct`,
+          builtStream.targetUrl,
+          {
+            method: 'POST',
+            headers: builtStream.headers,
+            body: JSON.stringify(builtStream.payload),
+            signal: params.signal,
+          },
+          params.customFetchImpl
+        );
+        recordSafeTransportDiagnostic({
+          provider: params.provider,
+          modelId: params.modelId,
+          resolvedApiFormat: wireFormat,
+          configuredHostname,
+          normalizedTargetHostname,
+          classifiedTransport: 'remote_https',
+          transportMode: 'server_relay',
+          requestPath: '/api/ai-relay',
+          httpStatus: directRes.status,
+          responseContentType: directRes.headers.get('content-type') || '',
+        });
+        return directRes;
       }
 
       if (attempt < maxWarmupRetries && !params.signal?.aborted) {
@@ -2272,32 +2384,39 @@ export async function testModelConnection(params: {
         /^<!doctype\s+html/i.test(healthText.trim()) ||
         /^<html[\s>]/i.test(healthText.trim());
 
-      if (isHtml) {
-        const msg = `App backend health check (/api/health) returned HTML (HTTP ${healthRes.status}) instead of JSON. The Express API server is not handling /api/* routes — this is NOT an API key issue.`;
-        setStage('backend_health', 'fail', msg, healthElapsed);
-        return {
-          ok: false,
-          httpStatus: healthRes.status || 502,
-          latencyMs: Math.round(performance.now() - startTime),
-          message: msg,
-          diagnostics: makeDiagnostics('application', 'html_instead_of_api'),
-        };
-      }
-
-      if (!healthRes.ok) {
-        const msg = `App backend relay health check failed (HTTP ${healthRes.status}). Start the Express server and retry — this is NOT an API key issue.`;
-        setStage('backend_health', 'fail', msg, healthElapsed);
-        return {
-          ok: false,
-          httpStatus: healthRes.status,
-          latencyMs: Math.round(performance.now() - startTime),
-          message: msg,
-          diagnostics: makeDiagnostics(
-            'application',
-            healthRes.status === 404 ? 'relay_not_found' : 'backend_unavailable'
-          ),
-        };
-      }
+      if (isHtml || !healthRes.ok) {
+        if ((healthRes.status === 404 || healthRes.status === 405) && !params.connectionId) {
+          setStage(
+            'backend_health',
+            'warn',
+            `Static host detected (HTTP ${healthRes.status}) · using Browser-Direct CORS fallback`,
+            healthElapsed
+          );
+        } else if (isHtml) {
+          const msg = `App backend health check (/api/health) returned HTML (HTTP ${healthRes.status}) instead of JSON. The Express API server is not handling /api/* routes — this is NOT an API key issue.`;
+          setStage('backend_health', 'fail', msg, healthElapsed);
+          return {
+            ok: false,
+            httpStatus: healthRes.status || 502,
+            latencyMs: Math.round(performance.now() - startTime),
+            message: msg,
+            diagnostics: makeDiagnostics('application', 'html_instead_of_api'),
+          };
+        } else {
+          const msg = `App backend relay health check failed (HTTP ${healthRes.status}). Start the Express server and retry — this is NOT an API key issue.`;
+          setStage('backend_health', 'fail', msg, healthElapsed);
+          return {
+            ok: false,
+            httpStatus: healthRes.status,
+            latencyMs: Math.round(performance.now() - startTime),
+            message: msg,
+            diagnostics: makeDiagnostics(
+              'application',
+              healthRes.status === 404 ? 'relay_not_found' : 'backend_unavailable'
+            ),
+          };
+        }
+      } else {
 
       let healthJson: any;
       try {
@@ -2319,12 +2438,13 @@ export async function testModelConnection(params: {
         };
       }
 
-      setStage(
-        'backend_health',
-        'pass',
-        `Express /api/ai-relay ready (${healthElapsed} ms)`,
-        healthElapsed
-      );
+        setStage(
+          'backend_health',
+          'pass',
+          `Express /api/ai-relay ready (${healthElapsed} ms)`,
+          healthElapsed
+        );
+      }
     } catch (healthErr) {
       const msg = `Could not reach app backend (/api/health): ${
         healthErr instanceof Error ? healthErr.message : String(healthErr)
